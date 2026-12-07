@@ -23,6 +23,12 @@ const varRefChoice = () => choice(
   seq('%', /\\[@a-zA-Z_0-9.]+/, '%'),
   seq('%', /"[^"%\r\n]+"/, '%'),
 );
+/**
+ * Brackets nested up to `depth` levels, such as `(a * (b + 1))` in `set /a`.
+ * @param {number} depth
+ * @returns {string}
+ */
+const nestedParens = (depth) => depth === 0 ? '\\([^\\r\\n"()]*\\)' : `\\(([^\\r\\n"()]|${nestedParens(depth - 1)})*\\)`;
 /** @param {GrammarSymbols<string>} $ */
 const operand = ($) => [
   $.cond_exec, $.pipe_stmt, $.redirect_stmt, $.call_stmt, $.cmd, $.parenthesized,
@@ -38,7 +44,7 @@ export default grammar({
     [$.parenthesized, $.paren_expression],
   ],
   rules: {
-    program: ($) => repeat(choice(seq($._stmt, /\r?\n/), /\r?\n/)),
+    program: ($) => seq(repeat(choice(seq($._stmt, /\r?\n/), /\r?\n/)), optional($._stmt)),
     _stmt: ($) => choice(
       $.echo_off, $.comment, $.label, $.variable_assignment,
       $.if_stmt, $.goto_stmt, $.call_stmt, $.exit_stmt,
@@ -70,16 +76,16 @@ export default grammar({
       seq(/[^ \t'\r\n][^\r\n]*[ \t]'VBS/, /[^\r\n]*/),
       seq('\'VBS', /[^\r\n]*/),
     ))),
-    label: () => token(seq(':', /[$a-zA-Z_][$a-zA-Z0-9_.#-]*/, optional(seq(/[ \t]/, /[^\r\n]*/)))),
+    label: () => token(seq(':', /[$a-zA-Z_][$a-zA-Z0-9_.#!-]*/, optional(seq(/[ \t]/, /[^\r\n]*/)))),
     variable_assignment: ($) => prec(8, seq(
       optional('@'), alias(kw('set'), $.set_keyword),
       choice(
         $.arithmetic_assignment,
         $.prompt_assignment,
         seq(
-          /[ \t]+/,
+          choice(/[ \t]+/, token(prec(1, /\^[ \t]+/))),
           choice(
-            seq('"', repeat1(choice($.variable_reference, alias($._quoted_var_name_pattern, $.variable_name))), optional(seq('=', optional($.quoted_assignment_value))), '"', optional($.argument_list)),
+            seq('"', repeat1(choice($.variable_reference, alias($._quoted_var_name_pattern, $.variable_name))), optional(seq('=', optional($.quoted_assignment_value))), optional(seq('"', optional($.argument_list)))),
             seq(token(prec(2, '^"')), repeat1(choice($.variable_reference, alias($._quoted_var_name_pattern, $.variable_name))), optional(seq('=', optional($.caret_quoted_assignment_value))), optional(token(prec(2, '^"')))),
             seq(repeat1(choice($.variable_reference, alias($._var_name_pattern, $.variable_name))), optional(seq('=', optional($.assignment_value)))),
           ),
@@ -95,7 +101,7 @@ export default grammar({
       alias('^', $.assignment_literal),
     ))),
     _var_name_pattern: () => token(choice(
-      /[$@a-zA-Z_.][$@a-zA-Z0-9_.#()\[\]]*/,
+      /[$@a-zA-Z_.\[\]][$@a-zA-Z0-9_.#()\[\]]*/,
       /\/[@a-zA-Z_][@a-zA-Z0-9_.#()\[\]]+/,
     )),
     _quoted_var_name_pattern: () => token(prec(1, choice(/[^\s="%][^="%]*/, /%%[a-zA-Z]?/, /"[^="\r\n]+"/))),
@@ -112,8 +118,8 @@ export default grammar({
       ),
     ),
     arithmetic_expression: () => token(choice(
-      seq('"', /[^"\r\n]*/, '"'),
-      /[^\r\n"]+/,
+      seq('"', /[^"\r\n]*/, optional('"')),
+      new RegExp(`([^\\r\\n"()&|<>]|\\^[&|<>()]|"[^"\\r\\n]*"|${nestedParens(4)})+`),
     )),
     assignment_value: ($) => prec.right(repeat1(choice(
       $.variable_reference,
@@ -133,7 +139,9 @@ export default grammar({
     )), ')'),
     quoted_assignment_value: ($) => prec.right(repeat1(choice(
       $.variable_reference,
-      alias(/[^%!"\r\n]+/, $.assignment_literal),
+      alias(token(/\^\r?\n(\r?\n)?/), $.assignment_literal),
+      alias(token(prec(1, /([^%!"\r\n^]|\^[^%!"\r\n])+/)), $.assignment_literal),
+      alias('^', $.assignment_literal),
       alias('%', $.assignment_literal),
       alias('!', $.assignment_literal),
     ))),
@@ -159,6 +167,7 @@ export default grammar({
       ),
     )),
     else_clause: ($) => prec.right(8, seq(
+      optional($._line_continuation),
       kw('else'),
       choice($.parenthesized, $._body_stmt),
     )),
@@ -179,7 +188,7 @@ export default grammar({
       )),
     ),
     _if_word: () => token(prec(1, /[^=<>\s\[\]"|&()%!][^=<>\s"|&()%!]*/)),
-    _if_word_rest: () => token.immediate(/[^=<>\s\[\]"|&()%!][^=<>\s"|&()%!]*/),
+    _if_word_rest: () => token.immediate(/[^=<>\s\["|&()%!][^=<>\s"|&()%!]*/),
     comparison_op: () => token(prec(10, choice('==', ci('equ'), ci('neq'), ci('lss'), ci('leq'), ci('gtr'), ci('geq')))),
     goto_stmt: ($) => prec(8, seq(
       optional('@'), kw('goto'),
@@ -195,7 +204,7 @@ export default grammar({
         token.immediate(','),
         token.immediate(';'),
         seq(
-          choice(token(seq(':', /[$a-zA-Z_][$a-zA-Z0-9_.#-]*/)), $.command_name, $.variable_reference, $.string),
+          choice(token(seq(':', /[$a-zA-Z_][$a-zA-Z0-9_.#!-]*/)), $.command_name, $.variable_reference, $.string),
           optional($.argument_list),
         ),
       )),
@@ -203,7 +212,7 @@ export default grammar({
     exit_stmt: ($) => prec(8, seq(
       optional('@'), kw('exit'),
       optional(choice(
-        seq(kw('/b'), choice($.integer, $.variable_reference)),
+        seq(kw('/b'), choice($.integer, $.variable_reference), optional(token.immediate(';'))),
         kw('/b'),
         $.integer,
       )),
@@ -241,7 +250,7 @@ export default grammar({
     )), ')'),
     parenthesized: ($) => seq(optional('@'), '(', repeat(choice(seq($._stmt, /\r?\n/), /\r?\n/)), optional($._stmt), ')'),
     redirect_stmt: ($) => prec.right(4, choice(
-      seq(choice($.call_stmt, $.cmd, $.parenthesized, $.variable_assignment), $.redirection),
+      seq(choice($.call_stmt, $.cmd, $.parenthesized, $.variable_assignment, $.goto_stmt), $.redirection),
       seq($.redirection, choice($.call_stmt, $.cmd, $.parenthesized, $.variable_assignment)),
     )),
     redirection: ($) => {
@@ -257,8 +266,8 @@ export default grammar({
     redirect_target: () => token(choice(ci('nul'), ci('con'), /[^\s|&><\r\n]+/)),
     pipe_stmt: ($) => prec.left(3, seq(choice($.pipe_stmt, $.redirect_stmt, $.call_stmt, $.cmd, $.parenthesized), '|', choice($.redirect_stmt, $.call_stmt, $.cmd, $.parenthesized))),
     cond_exec: ($) => choice(
-      prec.left(1, seq(choice(...operand($)), '&&', choice($.pipe_stmt, $.redirect_stmt, $.call_stmt, $.cmd, $.parenthesized))),
-      prec.left(1, seq(choice(...operand($)), '||', choice($.pipe_stmt, $.redirect_stmt, $.call_stmt, $.cmd, $.parenthesized))),
+      prec.left(1, seq(choice(...operand($)), '&&', choice($.pipe_stmt, $.redirect_stmt, $.call_stmt, $.cmd, $.parenthesized, $.goto_stmt, $.variable_assignment, $.exit_stmt))),
+      prec.left(1, seq(choice(...operand($)), '||', choice($.pipe_stmt, $.redirect_stmt, $.call_stmt, $.cmd, $.parenthesized, $.goto_stmt, $.variable_assignment, $.exit_stmt))),
     ),
     command_sep: ($) => prec.left(0, seq(
       choice($.command_sep, ...operand($)),

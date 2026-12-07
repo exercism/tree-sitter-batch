@@ -1,0 +1,355 @@
+================
+Last line without a newline
+================
+
+@echo off
+echo done
+
+---
+
+(program
+  (echo_off)
+  (cmd
+    (command_name)
+    (argument_list
+      (argument_value))))
+
+================
+SET with a bracketed name holding a variable
+================
+
+set sieve[%j%]=!i!
+set prime[%%i]=1
+set ch[!i!]=!char!
+
+---
+
+(program
+  (variable_assignment
+    (set_keyword)
+    (variable_name)
+    (variable_reference)
+    (variable_name)
+    (assignment_value
+      (variable_reference)))
+  (variable_assignment
+    (set_keyword)
+    (variable_name)
+    (variable_reference)
+    (variable_name)
+    (assignment_value
+      (assignment_literal)))
+  (variable_assignment
+    (set_keyword)
+    (variable_name)
+    (variable_reference)
+    (variable_name)
+    (assignment_value
+      (variable_reference))))
+
+================
+IF DEFINED with a bracketed name holding a variable
+================
+
+if not defined colors[%colorCode%] (
+    exit /b 1
+)
+if defined r[%%N] echo !r[%%N]!
+
+---
+
+(program
+  (if_stmt
+    (argument_value)
+    (variable_reference)
+    (argument_value)
+    (parenthesized
+      (exit_stmt
+        (integer))))
+  (if_stmt
+    (argument_value)
+    (variable_reference)
+    (argument_value)
+    (cmd
+      (command_name)
+      (argument_list
+        (variable_reference)))))
+
+================
+SET /A ends at the bracket that closes its block
+================
+
+if %a%==0 (set /a result=1) else (set /a result=0)
+
+---
+
+(program
+  (if_stmt
+    (variable_reference)
+    (comparison_op)
+    (argument_value)
+    (parenthesized
+      (variable_assignment
+        (set_keyword)
+        (arithmetic_assignment
+          (set_option)
+          (arithmetic_expression))))
+    (else_clause
+      (parenthesized
+        (variable_assignment
+          (set_keyword)
+          (arithmetic_assignment
+            (set_option)
+            (arithmetic_expression)))))))
+
+================
+SET /A with nested brackets
+================
+
+set /a total = %t% + (!h! * !m! * (abs(%t%) / (!h! * !m!) + 1))
+
+---
+
+(program
+  (variable_assignment
+    (set_keyword)
+    (arithmetic_assignment
+      (set_option)
+      (arithmetic_expression))))
+
+================
+SET /A ends at an ampersand
+================
+
+if not defined mrk[%i%] set /a m+=1 & set "mrk=%mrk% %i%"
+
+---
+
+(program
+  (command_sep
+    (if_stmt
+      (argument_value)
+      (variable_reference)
+      (argument_value)
+      (variable_assignment
+        (set_keyword)
+        (arithmetic_assignment
+          (set_option)
+          (arithmetic_expression))))
+    (variable_assignment
+      (set_keyword)
+      (variable_name)
+      (quoted_assignment_value
+        (variable_reference)
+        (assignment_literal)
+        (variable_reference)))))
+
+================
+SET /A with a quoted part
+================
+
+set /a mod="!year! %% %%l"
+
+---
+
+(program
+  (variable_assignment
+    (set_keyword)
+    (arithmetic_assignment
+      (set_option)
+      (arithmetic_expression))))
+
+================
+SET /A with an unclosed quote
+================
+
+set /a "dart_location=!sqrt(n):n=%p%!
+
+---
+
+(program
+  (variable_assignment
+    (set_keyword)
+    (arithmetic_assignment
+      (set_option)
+      (arithmetic_expression))))
+
+================
+SET with an unclosed quote
+================
+
+set "result=!result!\n%main% %%a.
+
+---
+
+(program
+  (variable_assignment
+    (set_keyword)
+    (variable_name)
+    (quoted_assignment_value
+      (variable_reference)
+      (assignment_literal)
+      (variable_reference)
+      (assignment_literal)
+      (variable_reference)
+      (assignment_literal))))
+
+================
+ELSE after a line continuation
+================
+
+if %n% EQU 1 (goto :end) ^
+else if %n% EQU 0 (goto :zero) ^
+else (echo other)
+
+---
+
+(program
+  (if_stmt
+    (variable_reference)
+    (comparison_op)
+    (argument_value)
+    (parenthesized
+      (goto_stmt))
+    (else_clause
+      (if_stmt
+        (variable_reference)
+        (comparison_op)
+        (argument_value)
+        (parenthesized
+          (goto_stmt))
+        (else_clause
+          (parenthesized
+            (cmd
+              (command_name)
+              (argument_list
+                (argument_value)))))))))
+
+================
+Quoted SET value over several lines
+================
+
+set "verse=First line.^
+
+Second line."
+
+---
+
+(program
+  (variable_assignment
+    (set_keyword)
+    (variable_name)
+    (quoted_assignment_value
+      (assignment_literal)
+      (assignment_literal)
+      (assignment_literal))))
+
+================
+GOTO with a redirection and a condition
+================
+
+goto s%~1 2>nul || (
+    exit /b 1
+)
+
+---
+
+(program
+  (cond_exec
+    (redirect_stmt
+      (goto_stmt
+        (variable_reference))
+      (redirection
+        (redirect_op)
+        (redirect_target)))
+    (parenthesized
+      (exit_stmt
+        (integer)))))
+
+================
+SET after an escaped space
+================
+
+(set^ tmp=!%~2!)
+
+---
+
+(program
+  (parenthesized
+    (variable_assignment
+      (set_keyword)
+      (variable_name)
+      (assignment_value
+        (assignment_literal)
+        (variable_reference)
+        (assignment_literal)))))
+
+================
+Label and CALL with an exclamation mark
+================
+
+call :Hello__World! echo
+:Hello__World!
+echo hi
+
+---
+
+(program
+  (call_stmt
+    (argument_list
+      (argument_value)))
+  (label)
+  (cmd
+    (command_name)
+    (argument_list
+      (argument_value))))
+
+================
+EXIT /B with a semicolon
+================
+
+exit /b 0;
+
+---
+
+(program
+  (exit_stmt
+    (integer)))
+
+================
+GOTO and SET after && and ||
+================
+
+if errorlevel 1 (echo bad && pause && goto :start)
+findstr /R "^[0-9]*$" > nul || set "ok=false"
+
+---
+
+(program
+  (if_stmt
+    (integer)
+    (parenthesized
+      (cond_exec
+        (cond_exec
+          (cmd
+            (command_name)
+            (argument_list
+              (argument_value)))
+          (cmd
+            (command_name)))
+        (goto_stmt))))
+  (cond_exec
+    (redirect_stmt
+      (cmd
+        (command_name)
+        (argument_list
+          (command_option)
+          (string)))
+      (redirection
+        (redirect_op)
+        (redirect_target)))
+    (variable_assignment
+      (set_keyword)
+      (variable_name)
+      (quoted_assignment_value
+        (assignment_literal)))))
